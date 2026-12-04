@@ -1,0 +1,17 @@
+3.12.16 x86_64
+upstream 16/8 seed 9, first yes 0.48725 patched 0.5
+upstream 16/8 seed 9, first no 0.51275 patched 0.5
+Exhaustive four-symbol multiset / size pairs 3168
+24 larger pairs agree with independent enumeration and shuffled order.
+Equivalent fractions, blank votes, interpolation, invalid inputs and m=33 fallback OK.
+balanced 16 8 12870
+upstream 0.48725 median milliseconds 129.188
+patched 0.5 median milliseconds 0.122
+mixed 32 16 601080390
+upstream 0.6796583333333333 median milliseconds 353.408
+patched 0.6706112026601522 median milliseconds 0.787
+upstream team, vote_N, vote_n_B, level: 0.5 0.5 0.50225 0
+upstream team, vote_N, vote_n_B, level: 0.5 0.5 0.49775 0
+patched team, vote_N, vote_n_B, level: 0.5 0.5 0.5 0
+patched team, vote_N, vote_n_B, level: 0.5 0.5 0.5 0
+Histogram enumeration: 99620 histograms, 601080390 subsets, 12092737297/18032411700 0.6706112026601522

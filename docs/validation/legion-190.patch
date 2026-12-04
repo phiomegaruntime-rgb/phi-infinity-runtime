@@ -1,0 +1,82 @@
+diff --git a/docs/ladder.md b/docs/ladder.md
+index acd02c0..37a692e 100644
+--- a/docs/ladder.md
++++ b/docs/ladder.md
+@@ -28,7 +28,8 @@ V(1) averages single-rollout accuracy, including abstentions. Budgeted Vote@n_B
+ from all solo rollouts without replacement. Voting groups reference-free canonical answer text,
+ including simple equivalent fractions and numbers; a tied winning group receives its share of
+ the tie. Conflicting rewards for the same canonical answer are rejected. Vote estimates enumerate
+-at most 2,000 subsets and otherwise sample 2,000 with a task-specific deterministic seed. Pass
++up to 2,000 subsets. Above that limit, pools of at most 32 rollouts use exact counting
++by answer group. Larger pools use 2,000 draws with a task-specific deterministic seed. Pass
+ estimates use the hypergeometric formula. Fractional budgets interpolate adjacent integers;
+ values below one use one. Values above a task's solo pool are capped and levels 2 and 3 are
+ ungradable.
+diff --git a/src/legion/ladder.py b/src/legion/ladder.py
+index 5064111..55f4d24 100644
+--- a/src/legion/ladder.py
++++ b/src/legion/ladder.py
+@@ -97,6 +97,37 @@ def vote_score(votes: list[tuple[str | None, bool]]) -> float:
+     return sum(correct[key] for key in winners) / len(winners)
+ 
+ 
++def _exact_vote_at(votes: list[tuple[str | None, bool]], n: int) -> float:
++    """Count subsets by plurality size and number of tied winners."""
++    # vote_at has checked reward consistency. Labels never decide the buckets.
++    counts = Counter(canonical(a) for a, _ in votes)
++    correct = {canonical(a) for a, ok in votes if ok}
++    blanks = counts.pop('', 0)
++    # (selected, peak, tied) -> (subsets, total correct winners across them).
++    # Blank answers occupy slots without casting a vote.
++    states = {(j, 0, 0): (math.comb(blanks, j), 0) for j in range(min(n, blanks) + 1)}
++    left = len(votes) - blanks
++    for key, size in counts.items():
++        left -= size
++        weights = [math.comb(size, j) for j in range(min(size, n) + 1)]
++        good = int(key in correct)
++        updated = {}
++        for (used, peak, tied), (ways, hits) in states.items():
++            for j in range(max(0, n - used - left), min(size, n - used) + 1):
++                if j > peak:
++                    dst, wins = (used + j, j, 1), ways * good
++                elif j and j == peak:
++                    dst, wins = (used + j, peak, tied + 1), hits + ways * good
++                else:
++                    dst, wins = (used + j, peak, tied), hits
++                a, b = updated.get(dst, (0, 0))
++                updated[dst] = (a + ways * weights[j], b + wins * weights[j])
++        states = updated
++    credit = sum(Fraction(hits, tied) for (used, _, tied), (_, hits) in states.items()
++                 if used == n and tied)
++    return float(credit / math.comb(len(votes), n))
++
++
+ def vote_at(votes: list[tuple[str | None, bool]], n: int, seed: int = 0,
+             draws: int = 2000) -> float:
+     m = len(votes)
+@@ -105,6 +136,8 @@ def vote_at(votes: list[tuple[str | None, bool]], n: int, seed: int = 0,
+         raise ValueError('vote_at requires 1 <= n <= m and at least 2000 draws')
+     if math.comb(m, n) <= 2000:
+         samples = itertools.combinations(votes, n)
++    elif m <= 32:
++        return _exact_vote_at(votes, n)
+     else:
+         rng = random.Random(seed)
+         samples = (rng.sample(votes, n) for _ in range(draws))
+diff --git a/tests/test_ladder.py b/tests/test_ladder.py
+index e65c728..feb5c16 100644
+--- a/tests/test_ladder.py
++++ b/tests/test_ladder.py
+@@ -31,7 +31,11 @@ def test_estimators():
+     assert vote_score([(None, False), (None, False)]) == 0
+     assert vote_score([('right', True), ('bad', False), (' bad ', False)]) == 0
+     pool = [('yes', True)] * 8 + [('no', False)] * 8
+-    assert vote_at(pool, 8, seed=9) == vote_at(pool, 8, seed=9)
++    assert vote_at(pool, 8, seed=9) == vote_at(pool[::-1], 8, seed=0) == .5
++    # Three equally frequent groups, two correct. The all-blank subset scores zero.
++    pool = [('0.5', True)] * 2 + [('1/2', True)] * 2 + [('yes', True)] * 4
++    pool += [('no', False)] * 4 + [(None, False)] * 8
++    assert vote_at(pool, 8) == pytest.approx((1 - 1 / 125970) * 2 / 3)
+ 
+ 
+ def row(job, task, answer, reward, tokens, latency):
